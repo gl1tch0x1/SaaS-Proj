@@ -1,0 +1,65 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function userRole() {
+      return request.auth.token.role;
+    }
+
+    function userOrgId() {
+      return request.auth.token.orgId;
+    }
+
+    function isSuperAdmin() {
+      return userRole() == "superadmin";
+    }
+
+    function isOrgAdmin() {
+      return userRole() == "organization_admin";
+    }
+
+    function isStaff() {
+      return userRole() == "staff";
+    }
+
+    function canReadOrg(orgId) {
+      return isAuthenticated() && (isSuperAdmin() || userOrgId() == orgId);
+    }
+
+    function canWriteOrg(orgId) {
+      return isAuthenticated() && (isSuperAdmin() || (isOrgAdmin() && userOrgId() == orgId));
+    }
+
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (isSuperAdmin() || request.auth.uid == userId || (resource.data.orgId == userOrgId()));
+      allow create: if isAuthenticated() && request.auth.uid == userId;
+      allow update: if isAuthenticated() && (
+        isSuperAdmin() ||
+        (request.auth.uid == userId && request.resource.data.role == resource.data.role && request.resource.data.orgId == resource.data.orgId) ||
+        (isOrgAdmin() && resource.data.orgId == userOrgId())
+      );
+      allow delete: if isSuperAdmin();
+    }
+
+    match /products/{docId} {
+      allow read: if canReadOrg(resource.data.orgId);
+      allow create: if canWriteOrg(request.resource.data.orgId);
+      allow update, delete: if canWriteOrg(resource.data.orgId);
+    }
+
+    match /categories/{docId} {
+      allow read: if canReadOrg(resource.data.orgId);
+      allow create: if canWriteOrg(request.resource.data.orgId);
+      allow update, delete: if canWriteOrg(resource.data.orgId);
+    }
+
+    match /discounts/{docId} {
+      allow read: if canReadOrg(resource.data.orgId);
+      allow create: if canWriteOrg(request.resource.data.orgId);
+      allow update, delete: if canWriteOrg(resource.data.orgId);
+    }
+  }
+}
